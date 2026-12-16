@@ -1,0 +1,9 @@
+dcc-mcp-speedtree==0.1.6
+dcc-mcp-core==0.22.5
+mcp==1.30.0
+pydantic==2.14.4
+numpy==2.5.5
+moderngl==5.13.0
+Pillow==13.0.0
+pywin32==312; sys_platform == "win32"
+PyYAML==6.0.5

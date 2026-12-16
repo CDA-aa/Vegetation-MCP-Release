@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vegetation MCP · 选枝</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f0f2ed;color:#152f29;font:15px/1.6 'Microsoft YaHei',system-ui,sans-serif}main{max-width:1480px;margin:auto;display:grid;grid-template-columns:1fr 325px;align-items:center;min-height:100vh;padding:24px;gap:20px}aside{padding:26px 24px;background:white;border-radius:20px;box-shadow:0 5px 24px #162f2610}header{letter-spacing:.16em;font-size:11px;color:#49756a;font-weight:700}h1{margin:7px 0;font-size:26px}p{margin:0 0 18px;color:#566f67;font-size:14px}button{font:inherit;cursor:pointer;border:1px solid #dce5df;background:white;color:#18372d;border-radius:8px;padding:7px}button:hover{border-color:#457859}button.on{background:#184537;color:white}button:disabled{opacity:.5;cursor:auto}#angles,#numbers{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-bottom:16px}#numbers{grid-template-columns:repeat(6,1fr);margin-top:10px}#numbers button{padding:4px 1px;font-size:14px}#numbers .selected{color:white;background:#b84210;border-color:#b84210}#stage{width:min(100%,94vh);margin:auto;position:relative;touch-action:manipulation}canvas{width:100%;display:block}#labels button{position:absolute;transform:translate(-50%,-50%);border-radius:50%;border:2px solid white;color:white;background:#123d32;box-shadow:0 2px 6px #2224;padding:0;width:clamp(21px,3.9%,37px);aspect-ratio:1;font-size:clamp(11px,1.3vw,16px);font-weight:600}#labels button:hover,#labels .selected{background:#bc4515;z-index:5}#labels.dim button:not(.selected){opacity:.35}#readout{min-height:105px;padding:14px;background:#f0f3ef;border-radius:10px;margin-bottom:12px}#guid{font:13px/1.6 monospace;overflow-wrap:anywhere;color:#516c62;margin-top:8px}.row{display:flex;justify-content:space-between;align-items:center}#copy{background:#173c31;color:white;padding:10px;width:100%;border:0}small{color:#597168;font-size:12px}#reset{border:0;font-size:13px;color:#436653}input{accent-color:#164234}
+@media(max-width:850px){main{display:block;padding:12px}aside{margin:12px auto;max-width:600px}#stage{max-width:650px}}
+</style>
+<main><section id="stage"><canvas width="1024" height="1024" aria-label="树木分枝预览"></canvas><div id="labels"></div></section>
+<aside><header>SPEEDTREE　/　BRANCHES</header><h1>选择一根枝条</h1><p>点树上的枝叶或编号查看范围。切换角度时保留选择。</p>
+<div id="angles"></div><div class="row"><label><input id="toggle" type="checkbox" checked> 显示编号</label><button id="reset">取消选择</button></div><div id="numbers"></div>
+<div id="readout" aria-live="polite"><strong id="name"></strong><div id="guid"></div></div>
+<button id="copy" disabled>复制枝条编号和 ID</button>
+<p style="margin-top:15px;margin-bottom:0"><small>当前工程的离线快照。橙色表示选中的可见部分。未标号区域可换角度查看。选择不会修改工程。</small></p></aside></main>
+<script>
+const data=/*PAYLOAD*/null;
+const el=id=>document.getElementById(id),canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true}),labels=el('labels');
+let selected=0,active=0,pixels,mask,seq=0;
+function button(parent,title,action,num){let b=document.createElement('button');b.textContent=title;b.onclick=action;b.dataset.n=num;el(parent).appendChild(b);return b}
+function select(n){selected=n;draw()}
+function draw(){
+ if(!pixels)return;
+ const img=new ImageData(new Uint8ClampedArray(pixels.data),1024,1024);let visible=false;
+ if(selected)for(let p=0;p<mask.length;p+=4)if(mask[p]===selected){
+ visible=true;img.data[p]=Math.min(255,187+img.data[p]*.52);img.data[p+1]=45+img.data[p+1]*.45;img.data[p+2]=17}
+ ctx.putImageData(img,0,0);
+ const b=data.branches.find(t=>t.number===selected);
+ el('name').textContent=b?'#'+selected+'　'+b.triangles.toLocaleString()+' 个三角面':'可选分枝　'+data.branches.length;
+ el('guid').textContent=b?(visible?'':'该角度被遮挡。 ')+b.instance_id:'点击背景取消选择';
+ el('copy').disabled=!b;el('copy').textContent='复制枝条编号和 ID';
+ labels.classList.toggle('dim',!!b);
+ document.querySelectorAll('#labels button,#numbers button').forEach(btn=>btn.classList.toggle('selected',+btn.dataset.n===selected));
+}
+function load(src){return new Promise((resolve,reject)=>{let im=new Image;im.onload=()=>resolve(im);im.onerror=reject;im.src=src})}
+async function view(i){
+ const token=++seq,page=data.views[i];
+ const [pic,ids]=await Promise.all([load(page.image),load(page.mask)]);
+ if(token!==seq)return;
+ active=i;ctx.drawImage(ids,0,0);mask=ctx.getImageData(0,0,1024,1024).data;
+ ctx.drawImage(pic,0,0);pixels=ctx.getImageData(0,0,1024,1024);
+ labels.replaceChildren();
+ for(let [num,[x,y]] of Object.entries(page.labels)){
+ let b=button('labels',num,()=>select(+num),num);b.style.left=x/10.24+'%';b.style.top=y/10.24+'%'}
+ document.querySelectorAll('#angles button').forEach((btn,j)=>btn.classList.toggle('on',i===j));draw()
+}
+data.views.forEach((v,i)=>button('angles',v.angle+'°',()=>view(i),i));
+data.branches.forEach(b=>button('numbers',b.number,()=>select(b.number),b.number));
+function hit(e){
+ if(!mask)return 0;
+ const r=canvas.getBoundingClientRect(),x=Math.floor((e.clientX-r.left)*1024/r.width),y=Math.floor((e.clientY-r.top)*1024/r.height);
+ const sample=(u,v)=>u<0||u>=1024||v<0||v>=1024?0:mask[4*(v*1024+u)];
+ let n=sample(x,y);
+ if(n)return n;
+ const dist=Math.min(6,Math.ceil(2048/r.width));
+ for(let i=-dist;i<=dist;i++)for(let j=-dist;j<=dist;j++){
+  if(i*i+j*j>dist*dist)continue;
+  const k=sample(x+i,y+j);
+  if(k&&n&&k!==n)return 0;
+  if(k)n=k;
+ }
+ return n;
+}
+canvas.onclick=e=>select(hit(e));canvas.onmousemove=e=>canvas.style.cursor=hit(e)?'pointer':'default';
+el('toggle').onchange=e=>labels.hidden=!e.target.checked;
+el('reset').onclick=()=>select(0);
+el('copy').onclick=async()=>{const b=data.branches.find(t=>t.number===selected);if(!b)return;
+let s='#'+selected+' · '+data.views[active].angle+'° · '+b.instance_id;
+try{await navigator.clipboard.writeText(s);el('copy').textContent='已复制'}catch{window.prompt('复制枝条信息',s)}};
+window.addEventListener('keydown',e=>{if(e.key==='Escape')select(0);if(['ArrowLeft','ArrowRight'].includes(e.key))view((active+data.views.length+(e.key==='ArrowLeft'?-1:1))%data.views.length)});
+view(0);
+</script></html>
