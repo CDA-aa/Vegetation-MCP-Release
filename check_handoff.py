@@ -34,6 +34,20 @@ EXPECTED={
     "verify_export"
   ],
   "vegetation": [
+    "inspect_native_assets",
+    "edit_native_assets",
+    "measure_spine_frames",
+    "copy_native_subtree",
+    "stitch_native_trunk",
+    "build_native_palm",
+    "render_native_obj",
+    "create_leaf_mesh",
+    "create_foliage_texture",
+    "analyze_tree_views",
+    "compare_tree_views",
+    "edit_native_frond",
+    "build_leaf_cards",
+    "compare_foliage_masks",
     "build_tree",
     "capture_speedtree_viewport",
     "compare_branch_edit",
@@ -86,16 +100,21 @@ async def check(name, entry, count):
             else:
                 r=await call("inspect_generators",project_path=str(SPM))
                 require(bool(r["nodes"]),"No sample generators")
+                native=await call("inspect_native_assets",project_path=str(SPM))
+                require(len(native["generators"])==len(r["nodes"]),"Generator count mismatch")
                 print("Modeler sample: generators",len(r["nodes"]))
         else:
             print("SKIP optional sample check: no Conifer.spm")
     return f'[mcp_servers.{name}]\ncommand = {q(Path(sys.executable))}\nargs = {json.dumps(args[:-1]+[entry.as_posix()],ensure_ascii=False)}\n[mcp_servers.{name}.env]\nDCC_MCP_SPEEDTREE_EXECUTABLE = {q(EXE)}\n'
 async def main():
     require(EXE.is_file(),"Set the full Modeler executable path")
-    for f in ["samples/Games/Conifer/Conifer.spm","samples/Learning/Photogrammetry/All_Mesh_Tree_Example/Scan_On_Scan_Sample.spm","export_presets/VFX/__FBX.ini"]:
+    for f in ["samples/Games/Conifer/Conifer.spm", "samples/Games/Palm/Palm_Desktop.spm",
+              "samples/Learning/Photogrammetry/Oak_Photogrammetry/Stitch.spm",
+              "samples/Learning/Photogrammetry/All_Mesh_Tree_Example/Scan_On_Scan_Sample.spm",
+              "export_presets/VFX/__FBX.ini"]:
         if not (BIN/f).is_file():print("Missing for rebuild/export:",BIN/f)
     text=await check("speedtree",ROOT/"speedtree_stdio.py",22)
-    text+="\n"+await check("vegetation",ROOT/"VegetationMCP/service.py",20)
+    text+="\n"+await check("vegetation",ROOT/"VegetationMCP/service.py",len(EXPECTED["vegetation"]))
     tomllib.loads(text)
     out=ROOT/"mcp.generated.toml"
     if out.exists() and out.read_text(encoding="utf8")!=text:

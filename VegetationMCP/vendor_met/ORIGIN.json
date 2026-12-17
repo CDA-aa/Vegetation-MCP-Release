@@ -1,0 +1,16 @@
+{
+  "repo": "https://github.com/metinxsezdin/dcc-mcp-speedtree",
+  "commit": "f1148c90b458c8de236d2c45c52752544f672dbe",
+  "branch": "live-modeler-session",
+  "files": {
+    "LICENSE": "94556efca5a3ac7a3aedae68235b54735cc125ec",
+    "NOTICE": "307074ab3d4d5e7b823ebdeddaa8e7bbd1674c08",
+    "src/dcc_mcp_speedtree/graph_assets.py": "ffcf49dc646bfecefe589b89295f772abc3cc63f",
+    "src/dcc_mcp_speedtree/graph_meshes.py": "69be6eff255a070262627d23d33980b121b92495",
+    "src/dcc_mcp_speedtree/graph_view.py": "fed49dea3b619f752d96e0e357285609beb7f79e",
+    "src/dcc_mcp_speedtree/spines.py": "7c69c83a718fc1967e8de4509b47fc06c87a90ec",
+    "src/dcc_mcp_speedtree/reference.py": "9928891e3ddc721e33369a6c85b263bea795b66e",
+    "src/dcc_mcp_speedtree/leaf_mesh.py": "495d28da9cf0ee9018a6f11eea3db29fba4cb4bb",
+    "src/dcc_mcp_speedtree/textures.py": "5bcd21d406fbfa052736ed38890a3f3fe8454909"
+  }
+}

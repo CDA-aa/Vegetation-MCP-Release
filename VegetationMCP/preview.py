@@ -5,7 +5,8 @@ import numpy as np
 from PIL import Image
 
 
-def render(groups, bark, leaf, views, size=1024, output=None, branch=None):
+def render(groups, bark, leaf, views, size=1024, output=None, branch=None, palm=False, crown=False,
+           material_maps=None):
     xyz = np.concatenate([m.pos for m in groups.values()])
     ctx = gl.create_standalone_context()
     try:
@@ -22,12 +23,14 @@ def render(groups, bark, leaf, views, size=1024, output=None, branch=None):
   uniform sampler2DShadow sh;
   uniform vec3 sun;
   uniform int kind;
+  uniform bool palm;
   in vec2 tc; in vec3 n,lp;
   out vec4 color;
   void main(){
    if(texture(mask,tc).r<0.29)discard;
    vec3 albedo=texture(diffuse,tc).rgb;
-   if(kind==1)albedo=mix(vec3(dot(albedo,vec3(.31,.49,.20))),albedo,.53)*vec3(.65,.67,.76);vec3 N=normalize(n);
+   if(kind==1 && !palm)albedo=mix(vec3(dot(albedo,vec3(.31,.49,.20))),albedo,.53)*vec3(.65,.67,.76);
+   vec3 N=normalize(n);
    if(kind==0){
    vec3 dp1=dFdx(wpos),dp2=dFdy(wpos);
    vec2 dt1=dFdx(tc),dt2=dFdy(tc);
@@ -45,14 +48,24 @@ def render(groups, bark, leaf, views, size=1024, output=None, branch=None):
    float direct=kind==1 ? .35+.65*abs(nl) : max(nl,0.);
    vec3 ambient=vec3(.49,.51,.69)*(.9+.16*N.z);
    color=vec4(albedo*(.63+.37*occ)*(ambient+vec3(1.5,1.19,.86)*light*direct),1.);
+   if(palm){
+     vec3 fill=vec3(.54,.56,.59)*(.92+.16*N.z);
+     vec3 key=vec3(1.23,1.09,.91)*direct*light;
+     if(kind==1)fill+=vec3(.19,.18,.12);
+     color=vec4(albedo*sqrt((fill+key)*(.63+.37*occ)),1.);
+   }
   }""",
         )
         for num, k in enumerate(["diffuse", "mask", "ao", "sh"]):
             p[k].value = num
         p["bump"].value = 4
+        p["palm"].value = palm
         draw = []
         for m, part in groups.items():
-            maps = leaf if m == "Fans" else (branch if branch and m.startswith("Boughs") else bark)
+            if material_maps is None:
+                maps = leaf if m == "Fans" else (branch if branch and m.startswith("Boughs") else bark)
+            else:
+                maps = material_maps[m]
             xyzpart = np.hstack([part.pos, part.uv, part.nor])[part.idx.reshape(-1)]
             buf = ctx.buffer(xyzpart.astype("f4").tobytes())
             vao = ctx.vertex_array(p, [(buf, "3f 2f 3f", "pos", "uv", "normal")])
@@ -62,18 +75,20 @@ def render(groups, bark, leaf, views, size=1024, output=None, branch=None):
                 if path:
                     with Image.open(path) as raw:
                         img = raw.convert(mode)
+                        if material_maps is not None:
+                            img.thumbnail((2048, 2048), Image.Resampling.LANCZOS)
                 else:
                     img = Image.new(mode, (1, 1), (128, 128, 255) if slot == 2 else 255)
                 tx = ctx.texture(img.size, len(mode), img.tobytes(), alignment=1)
                 tx.build_mipmaps()
                 tx.anisotropy = 8
                 textures.append(tx)
-            draw.append((vao, textures, int(m == "Fans")))
+            draw.append((vao, textures, int(m == "Fans" if material_maps is None else 1 in maps)))
 
         def unit(v):
             return v / np.linalg.norm(v)
 
-        def camera(vector, ar):
+        def camera(vector, ar, focus=False):
             z = unit(vector)
             x = unit(np.cross([0, 0, 1], z))
             y = np.cross(z, x)
@@ -81,6 +96,9 @@ def render(groups, bark, leaf, views, size=1024, output=None, branch=None):
             qs = xyz @ R.T
             mi = qs.min(0)
             ma = qs.max(0)
+            if focus:
+                tips = groups["Fans"].pos @ R.T
+                mi[:2], ma[:2] = tips[:, :2].min(0), tips[:, :2].max(0)
             h = max((ma - mi)[1], (ma - mi)[0] / ar) * 1.105
             s = np.array([2 / (ar * h), 2 / h, 1.85 / (ma - mi)[2]])
             vp = np.eye(4)
@@ -96,7 +114,7 @@ def render(groups, bark, leaf, views, size=1024, output=None, branch=None):
                 p["kind"].value = kind
                 vao.render()
 
-        sun = unit(np.array([1.0, -0.48, 0.46]))
+        sun = unit(np.array([0.68, -0.86, 0.66] if palm else [1.0, -0.48, 0.46]))
         p["sun"].value = tuple(sun)
         shadow = ctx.depth_texture((4096, 4096))
         shadow.repeat_x = shadow.repeat_y = False
@@ -131,17 +149,19 @@ def render(groups, bark, leaf, views, size=1024, output=None, branch=None):
   void main(){coord=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(coord*2-1,0,1);}""",
             fragment_shader="""#version 330
   in vec2 coord;out vec4 frag;
+  uniform bool detail;
   void main(){
    vec3 sky=mix(vec3(.60,.555,.59),vec3(.795,.718,.66),smoothstep(.0,.35,coord.y));
    sky=mix(sky,vec3(.51,.45,.425),smoothstep(.39,1.12,coord.y));
    sky+=vec3(.13,.105,.072)*(coord.x-.4)-.13*dot(coord-0.5,coord-0.5);
    vec2 delta=(coord-vec2(.50,.06))*vec2(3.,47.);
-   sky*=1.-.42*exp(-dot(delta,delta)*2.5);
+   if(!detail)sky*=1.-.42*exp(-dot(delta,delta)*2.5);
    sky+=.009*(fract(sin(dot(coord,vec2(756.9,826.6)))*311.347)-.5);
    frag=vec4(sky,1);
   }""",
         )
         back = ctx.vertex_array(bg, [])
+        bg["detail"].value = crown
         for ang in views:
             a = np.deg2rad(ang)
             fb.use()
@@ -149,7 +169,7 @@ def render(groups, bark, leaf, views, size=1024, output=None, branch=None):
             ctx.disable(gl.DEPTH_TEST)
             back.render(vertices=3)
             ctx.enable(gl.DEPTH_TEST)
-            render(camera([np.sin(a), -np.cos(a), 0.012], w / size))
+            render(camera([np.sin(a), -np.cos(a), 0.012], w / size, crown))
             out.use()
             ctx.disable(gl.DEPTH_TEST)
             tex2.use(0)

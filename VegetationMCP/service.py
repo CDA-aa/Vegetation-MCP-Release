@@ -17,13 +17,15 @@ from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 import branch_instances
 import branch_map
 import engine
+import foliage_masks
 import live_view
 import native_curves
+import native_tools
 import settings
 
 app = FastMCP(
     "vegetation",
-    instructions="Local SpeedTree mesh grafting. Use absolute paths. Inspect the JSON recipe and surface anchors before building to a new directory. Native SPM parent curve point insertion/removal also available. Use list_branch_instances for stored native Branch edits and compare_branch_edit on matching exports. For visual selection use prepare_branch_map, official OBJ export and render_branch_map, then pick_branch. Windows live viewport tools provide real captures and foreground camera navigation only. Verify the active tab and frame before moving. Model edits remain file-based. Z-up after optional Y-up conversion. Use saved recipe to edit and rebuild.",
+    instructions="Use local absolute paths. For an editable palm use inspect_native_assets, stitch_native_trunk, then build_native_palm on the returned parent and edit_native_frond or edit_native_assets. Use fresh output names and current source hashes. Verify with Modeler export. For mesh grafting inspect the recipe and surface anchors before building. Use list_branch_instances for stored Branch edits. For visual selection use prepare_branch_map, official OBJ export and render_branch_map, then pick_branch. Windows live tools capture and navigate only. Verify the active tab and frame before moving. Model edits remain file-based. Z-up after optional Y-up conversion.",
 )
 read = ToolAnnotations(
     readOnlyHint=True, destructiveHint=False, openWorldHint=False, idempotentHint=True
@@ -42,7 +44,7 @@ def absolute(s):
 
 @app.tool(annotations=read)
 def recipe_schema() -> dict:
-    """Get build recipe schema. trunk = UV-mapped OBJ, optional material = exact usemtl. bark (trunk), optional branch_bark (tiling) and foliage are color images with sibling maps. Leaf atlas starts at bottom center. Empty anchors means automatic. point and direction are Z-up after import."""
+    """Get recipe schema for a UV-mapped OBJ. Use foliage for branching or palm.palette and palm.layers for curved fan palms. Palm pivots use bottom-left UVs. Stem and blade dimensions use imported units. Heights are fractions, angles are degrees. Textures use sibling maps."""
     return settings.Recipe.model_json_schema()
 
 
@@ -60,7 +62,7 @@ def plan_grafts(recipe_path: str) -> dict:
 
 @app.tool(annotations=create)
 def build_tree(recipe_path: str, output_directory: str) -> dict:
-    """Build a new SPM with embedded trunk, branch tiers and fans. Run official OBJ export, validate groups and render previews. Always specify an unused directory."""
+    """Build a new embedded mesh SPM from a branching or layered palm recipe. Pack palm maps, run Modeler OBJ export, validate and preview. Always specify an unused directory."""
     return engine.build(absolute(recipe_path), absolute(output_directory))
 
 
@@ -77,10 +79,11 @@ def render_tree(
     angles: list[int],
     size: int = 1024,
     wood_only: bool = False,
+    crown_only: bool = False,
 ) -> list[str]:
-    """Render existing exported geometry at 1-8 azimuths (degrees) in a fresh folder. Optionally hide foliage."""
+    """Render exported geometry at 1-8 azimuths in a fresh folder. Hide foliage or frame the crown."""
     return engine.render_existing(
-        absolute(directory), absolute(output_directory), angles, size, wood_only
+        absolute(directory), absolute(output_directory), angles, size, wood_only, crown_only
     )
 
 
@@ -274,6 +277,10 @@ def move_speedtree_camera(
     return _view_response(
         live_view.navigate(pid, window_handle, frame_token, mode, dx, dy, steps, width)
     )
+
+
+native_tools.register(app)
+foliage_masks.register(app)
 
 
 if __name__ == "__main__":

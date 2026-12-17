@@ -4,7 +4,7 @@ from pathlib import Path
 from PIL import Image
 
 SLOTS = {
-    0: ("", "_albedo", "_basecolor", "_diffuse", "_color"),
+    0: ("", "_albedo", "_basecolor", "_diffuse", "_color", "_bc"),
     1: ("_opacity", "_alpha", "_mask"),
     2: ("_normal", "_n", "_normalgl"),
     3: ("_gloss", "_glossiness"),

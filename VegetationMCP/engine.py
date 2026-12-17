@@ -11,6 +11,7 @@ from PIL import Image
 import adapter
 import growth
 import mesh
+import palm
 import preview
 import settings
 
@@ -28,8 +29,13 @@ def digest(path):
 def inspect(path):
     cfg = settings.load(path)
     trunk = mesh.read_obj(cfg.trunk, cfg.material, cfg.up)
-    anchors = mesh.plan(trunk, cfg)
-    bark, leaf = adapter.resources(cfg)
+    if cfg.palm:
+        anchors = palm.plan(trunk, cfg)
+        bark = adapter.discover(cfg.bark or adapter.base() / "samples/Games/Conifer/Bark/Pine_Bark_1.png", False)
+        leaf = palm.sources(cfg.palm)
+    else:
+        anchors = mesh.plan(trunk, cfg)
+        bark, leaf = adapter.resources(cfg)
     branch = adapter.discover(cfg.branch_bark, False) if cfg.branch_bark else None
     return cfg, trunk, anchors, bark, leaf, branch
 
@@ -41,8 +47,9 @@ def describe(path):
         anchors=anchors,
         bark=[str(p) for p, s in bark.values()],
         branch_bark=[str(p) for p, s in (branch or bark).values()],
-        foliage=[str(p) for p, s in leaf.values()],
-        levels=cfg.levels,
+        foliage=({key: [str(p) for p, _ in maps.values()] for key, maps in leaf.items()}
+                 if cfg.palm else [str(p) for p, s in leaf.values()]),
+        levels=len(cfg.palm.layers) if cfg.palm else cfg.levels,
         budget=cfg.budget,
     )
 
@@ -122,11 +129,15 @@ def check(path):
         return dict(valid=False, errors=[str(e)])
 
 
-def render_existing(path, dest, views, size=1024, wood=False):
+def render_existing(path, dest, views, size=1024, wood=False, crown=False):
     folder = Path(path).resolve(strict=True)
     if not 256 <= size <= 1600 or not 1 <= len(views) <= 8 or any(v < 0 or v >= 360 for v in views):
         raise ValueError("1-8 angles 0-359, 256-1600 pixels")
     groups = reported(folder)
+    if crown and (wood or "Fans" not in groups):
+        raise ValueError("Crown framing needs visible foliage")
+    info = folder / "plan.json"
+    palm_mode = info.exists() and "atlas" in json.loads(info.read_text(encoding="utf8"))
     if wood:
         groups.pop("Fans", None)
     out = Path(dest).resolve()
@@ -141,7 +152,8 @@ def render_existing(path, dest, views, size=1024, wood=False):
         }
 
     preview.render(
-        groups, textures("Trunk"), textures("Fans"), views, size, out, branch=textures("Boughs1")
+        groups, textures("Trunk"), textures("Fans"), views, size, out, branch=textures("Boughs1"),
+        palm=palm_mode, crown=crown
     )
     return [str(out / f"view_{angle:03d}.png") for angle in views]
 
@@ -151,24 +163,31 @@ def build(path, dest):
     if folder.exists():
         raise FileExistsError("Use a new output folder")
     cfg, trunk, anchors, bark, leaf, branch = inspect(path)
-    groups = growth.generate(trunk, anchors, cfg, leaf[0][1][0] / leaf[0][1][1])
+    groups = (palm.generate(trunk, anchors, cfg) if cfg.palm else
+              growth.generate(trunk, anchors, cfg, leaf[0][1][0] / leaf[0][1][1]))
     meta = dict(
-        version="0.1.0",
+        version="0.2.0",
         budget=cfg.budget,
         anchors=anchors,
         groups={n: m.stats() for n, m in groups.items()},
         source_hash=digest(Path(cfg.trunk)),
     )
+    if cfg.palm:
+        meta["atlas"] = dict(keys=list(cfg.palm.palette), tile=cfg.palm.tile,
+                             size=palm.layout(cfg.palm)[1])
     tris = sum(x["triangles"] for x in meta["groups"].values())
     if tris > cfg.budget:
         raise ValueError(
-            f"{tris} triangles exceeds {cfg.budget}. Reduce density, levels or anchor count"
+            f"{tris} triangles exceeds {cfg.budget}. Reduce detail or count"
         )
     folder.mkdir(parents=True, exist_ok=False)
     write(folder / "recipe.json", cfg.model_dump())
     write(folder / "plan.json", meta)
+    if cfg.palm:
+        leaf = palm.atlas(cfg.palm, leaf, folder)
     thumb = preview.render(
-        groups, paths(bark), paths(leaf), [0], 512, branch=paths(branch) if branch else None
+        groups, paths(bark), paths(leaf), [0], 512, branch=paths(branch) if branch else None,
+        palm=cfg.palm is not None
     )
     adapter.write_project(folder, groups, bark, leaf, thumb, branch)
     adapter.export(folder)
